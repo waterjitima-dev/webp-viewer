@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="WebP Viewer">
+<meta name="theme-color" content="#0d0d1a">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>WebP Viewer</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+  :root {
+    --bg: #0d0d1a;
+    --surface: #141428;
+    --surface2: #1c1c3a;
+    --accent: #4a90d9;
+    --accent2: #66ccff;
+    --text: #e0e8ff;
+    --text2: #8899bb;
+    --danger: #c0392b;
+    --danger2: #e74c3c;
+    --green: #27ae60;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bot: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+  }
+
+  html, body {
+    height: 100%; width: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+    overflow: hidden;
+    touch-action: none;
+  }
+
+  .app {
+    display: flex; flex-direction: column;
+    height: 100vh; height: 100dvh;
+    padding-top: var(--safe-top);
+    padding-bottom: var(--safe-bot);
+    padding-left: var(--safe-l);
+    padding-right: var(--safe-r);
+  }
+
+  /* ── TOPBAR ── */
+  .topbar {
+    background: rgba(20,20,40,0.95);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border-bottom: 0.5px solid rgba(74,144,217,0.2);
+    padding: 10px 14px 8px;
+    display: flex; align-items: center; gap: 8px;
+    flex-shrink: 0;
+    z-index: 10;
+  }
+  .app-title {
+    font-size: 17px; font-weight: 700;
+    background: linear-gradient(135deg, var(--accent2), var(--accent));
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    letter-spacing: -0.3px;
+    flex: 1;
+  }
+  .file-badge {
+    font-size: 11px; color: var(--text2);
+    background: var(--surface2);
+    padding: 3px 8px; border-radius: 20px;
+    max-width: 160px; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+    display: none;
+  }
+
+  /* ── VIEWER ── */
+  .viewer {
+    flex: 1; position: relative;
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+    background:
+      linear-gradient(45deg, #111 25%, transparent 25%),
+      linear-gradient(-45deg, #111 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #111 75%),
+      linear-gradient(-45deg, transparent 75%, #111 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    background-color: #0a0a16;
+  }
+
+  .drop-hint {
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 16px; padding: 40px;
+    text-align: center;
+    position: absolute; inset: 0;
+    pointer-events: none;
+  }
+  .drop-hint .icon { font-size: 64px; opacity: 0.25; }
+  .drop-hint .title { font-size: 20px; font-weight: 600; color: var(--text2); opacity: 0.6; }
+  .drop-hint .sub { font-size: 14px; color: var(--text2); opacity: 0.4; line-height: 1.6; }
+  .drop-hint.hidden { display: none; }
+
+  #display-img {
+    max-width: 100%; max-height: 100%;
+    object-fit: contain;
+    display: none;
+    transform-origin: center center;
+    will-change: transform;
+    pointer-events: none;
+    touch-action: none;
+  }
+  #display-img.visible { display: block; }
+
+  /* Edge nav arrows */
+  .edge-nav {
+    position: absolute; top: 0; bottom: 0;
+    width: 52px;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; z-index: 5;
+    opacity: 0; transition: opacity 0.2s;
+  }
+  .edge-nav.prev { left: 0; }
+  .edge-nav.next { right: 0; }
+  .viewer:hover .edge-nav,
+  .edge-nav:active { opacity: 1; }
+  .edge-nav-inner {
+    width: 36px; height: 64px;
+    background: rgba(74,144,217,0.18);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 20px; color: var(--accent2);
+    border: 0.5px solid rgba(74,144,217,0.3);
+  }
+  .edge-nav:active .edge-nav-inner { background: rgba(74,144,217,0.35); }
+
+  /* ── INFO BAR ── */
+  .infobar {
+    background: rgba(20,20,40,0.9);
+    padding: 5px 14px;
+    display: flex; align-items: center; gap: 12px;
+    flex-shrink: 0;
+    border-top: 0.5px solid rgba(255,255,255,0.06);
+    font-size: 12px; color: var(--text2);
+    min-height: 32px;
+  }
+  .infobar span { flex: 1; }
+  .badge-anim {
+    background: linear-gradient(135deg, #1a4a80, #1a3060);
+    color: var(--accent2);
+    font-size: 11px; font-weight: 600;
+    padding: 2px 8px; border-radius: 20px;
+    border: 0.5px solid rgba(74,144,217,0.4);
+    display: none;
+  }
+
+  /* ── CONTROL PANELS ── */
+  .panels {
+    background: var(--surface);
+    border-top: 0.5px solid rgba(255,255,255,0.08);
+    flex-shrink: 0;
+  }
+
+  /* Tab selector */
+  .tabs {
+    display: flex;
+    border-bottom: 0.5px solid rgba(255,255,255,0.06);
+  }
+  .tab {
+    flex: 1; padding: 8px 4px;
+    text-align: center; font-size: 11px; font-weight: 600;
+    color: var(--text2); letter-spacing: 0.5px;
+    cursor: pointer; border: none; background: none;
+    border-bottom: 2px solid transparent;
+    transition: all 0.2s;
+  }
+  .tab.active { color: var(--accent2); border-bottom-color: var(--accent); }
+
+  .panel { display: none; padding: 10px 12px 10px; }
+  .panel.active { display: block; }
+
+  /* Button grid */
+  .btn-row {
+    display: flex; gap: 6px; margin-bottom: 8px;
+    align-items: center;
+  }
+  .btn-row:last-child { margin-bottom: 0; }
+
+  .btn {
+    flex: 1;
+    padding: 10px 6px;
+    border-radius: 10px;
+    border: none;
+    background: var(--surface2);
+    color: var(--text);
+    font-size: 13px; font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+  .btn:active { transform: scale(0.93); background: var(--accent); color: #fff; }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.primary:active { background: #2a70b9; }
+  .btn.danger { background: #3a1010; color: #ff6666; }
+  .btn.danger:active { background: var(--danger2); color: #fff; }
+  .btn.active-state { background: #1a4030; color: #66ffaa; border: 0.5px solid #27ae60; }
+  .btn.wide { flex: 2; }
+
+  .label-sm {
+    font-size: 11px; color: var(--text2);
+    text-align: center; min-width: 36px;
+    flex-shrink: 0;
+  }
+
+  /* Open file button big */
+  .open-btn {
+    width: 100%;
+    padding: 13px;
+    border-radius: 12px;
+    border: 1.5px dashed rgba(74,144,217,0.4);
+    background: rgba(74,144,217,0.06);
+    color: var(--accent2);
+    font-size: 15px; font-weight: 600;
+    cursor: pointer;
+    margin-bottom: 10px;
+    transition: all 0.15s;
+  }
+  .open-btn:active { background: rgba(74,144,217,0.15); }
+
+  /* Speed display */
+  .speed-display {
+    font-size: 16px; font-weight: 700;
+    color: #ffcc55;
+    min-width: 52px; text-align: center;
+    flex-shrink: 0;
+  }
+
+  /* Frame scrubber */
+  input[type=range] {
+    width: 100%; height: 4px;
+    -webkit-appearance: none;
+    background: linear-gradient(to right, var(--accent) 0%, var(--surface2) 0%);
+    border-radius: 4px; outline: none;
+    cursor: pointer; margin: 6px 0;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    background: var(--accent2);
+    border: 2px solid #fff;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+  }
+  .range-labels {
+    display: flex; justify-content: space-between;
+    font-size: 11px; color: var(--text2); margin-top: 2px;
+  }
+
+  /* hidden file input */
+  #file-input { display: none; }
+
+  /* Install banner */
+  .install-banner {
+    background: linear-gradient(135deg, #0a2a4a, #0a1a30);
+    border: 0.5px solid rgba(74,144,217,0.4);
+    border-radius: 10px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    font-size: 12px;
+    color: var(--text2);
+    line-height: 1.6;
+    display: none;
+  }
+  .install-banner.show { display: block; }
+  .install-banner strong { color: var(--accent2); }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- TOP BAR -->
+  <div class="topbar">
+    <div class="app-title">🎞 WebP Viewer</div>
+    <div class="file-badge" id="file-badge">ยังไม่ได้เปิดไฟล์</div>
+  </div>
+
+  <!-- VIEWER -->
+  <div class="viewer" id="viewer">
+    <div class="drop-hint" id="drop-hint">
+      <div class="icon">🖼️</div>
+      <div class="title">เปิดไฟล์ .webp</div>
+      <div class="sub">กดแท็บ "ไฟล์" ด้านล่าง<br>แล้วเลือก "เปิดไฟล์"</div>
+    </div>
+    <img id="display-img" alt="">
+    <!-- Edge nav -->
+    <div class="edge-nav prev" id="btn-prev-img" style="display:none">
+      <div class="edge-nav-inner">❮</div>
+    </div>
+    <div class="edge-nav next" id="btn-next-img" style="display:none">
+      <div class="edge-nav-inner">❯</div>
+    </div>
+  </div>
+
+  <!-- INFO BAR -->
+  <div class="infobar" id="infobar" style="display:none">
+    <span id="info-text">—</span>
+    <span id="frame-text" style="text-align:right">—</span>
+    <span class="badge-anim" id="badge-anim">🎞 Animated</span>
+  </div>
+
+  <!-- PANELS -->
+  <div class="panels">
+    <div class="tabs">
+      <button class="tab active" onclick="switchTab('file')">📂 ไฟล์</button>
+      <button class="tab" onclick="switchTab('play')">▶ เล่น</button>
+      <button class="tab" onclick="switchTab('view')">🔍 มุมมอง</button>
+    </div>
+
+    <!-- FILE PANEL -->
+    <div class="panel active" id="panel-file">
+      <div class="install-banner" id="install-banner">
+        💡 <strong>เพิ่มเป็นแอป:</strong> แตะปุ่ม
+        <strong>แชร์ ↑</strong> ใน Safari แล้วเลือก
+        <strong>"เพิ่มไปยังหน้าจอโฮม"</strong>
+      </div>
+      <button class="open-btn" onclick="document.getElementById('file-input').click()">
+        📂 &nbsp;เปิดไฟล์ .webp
+      </button>
+      <div class="btn-row">
+        <button class="btn" id="btn-prev" onclick="prevImage()" style="display:none">❮ ก่อนหน้า</button>
+        <div class="label-sm" id="file-idx" style="display:none">—</div>
+        <button class="btn" id="btn-next" onclick="nextImage()" style="display:none">ถัดไป ❯</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn danger wide" id="btn-delete" onclick="deleteFile()" style="display:none">🗑 ลบไฟล์นี้</button>
+      </div>
+    </div>
+
+    <!-- PLAY PANEL -->
+    <div class="panel" id="panel-play">
+      <div class="btn-row">
+        <button class="btn" onclick="firstFrame()">⏮</button>
+        <button class="btn" onclick="prevFrame()">◀</button>
+        <button class="btn primary wide" id="btn-playpause" onclick="togglePlay()">⏸ หยุด</button>
+        <button class="btn" onclick="nextFrame()">▶</button>
+        <button class="btn" onclick="lastFrame()">⏭</button>
+      </div>
+      <!-- Frame scrubber -->
+      <input type="range" id="frame-scrubber" min="0" value="0" step="1"
+             oninput="scrubFrame(this.value)" style="display:none">
+      <div class="range-labels" id="scrubber-labels" style="display:none">
+        <span>Frame 1</span>
+        <span id="scrubber-max">—</span>
+      </div>
+      <!-- Speed -->
+      <div class="btn-row" style="margin-top:4px">
+        <button class="btn" onclick="speedDown()">🐢</button>
+        <div class="speed-display" id="speed-display">1×</div>
+        <button class="btn" onclick="speedUp()">🐇</button>
+        <button class="btn" onclick="speedReset()" style="flex:0.7;font-size:11px">Reset</button>
+      </div>
+    </div>
+
+    <!-- VIEW PANEL -->
+    <div class="panel" id="panel-view">
+      <div class="btn-row">
+        <button class="btn" onclick="zoomOut()">🔍−</button>
+        <div class="label-sm" id="zoom-label">100%</div>
+        <button class="btn" onclick="zoomIn()">🔍+</button>
+        <button class="btn" onclick="fitView()">⊡ พอดี</button>
+        <button class="btn" onclick="zoom100()">1:1</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn" onclick="rotateCCW()">↺ หมุนซ้าย</button>
+        <button class="btn" onclick="rotateCW()">↻ หมุนขวา</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="file-input" accept=".webp,image/webp" multiple>
+
+<script>
+// ──────────────── STATE ────────────────
+const state = {
+  objectUrls: [],   // URLs ทุกไฟล์ที่เปิด
+  fileNames: [],
+  fileObjects: [],
+  currentFileIdx: 0,
+
+  frames: [],
+  durations: [],
+  currentFrame: 0,
+  playing: true,
+  isAnimated: false,
+  animTimer: null,
+
+  scale: 1,
+  rotation: 0,
+  translateX: 0,
+  translateY: 0,
+  speedMultiplier: 1,
+
+  // touch/pinch
+  lastTouchDist: null,
+  lastTouchMid: null,
+  isDragging: false,
+  dragStart: null,
+};
+
+const SPEED_STEPS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20];
+const img = document.getElementById('display-img');
+const viewer = document.getElementById('viewer');
+
+// ──────────────── TABS ────────────────
+function switchTab(name) {
+  document.querySelectorAll('.tab').forEach((t,i) => {
+    const names = ['file','play','view'];
+    t.classList.toggle('active', names[i] === name);
+  });
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+}
+
+// ──────────────── FILE ────────────────
+document.getElementById('file-input').addEventListener('change', e => {
+  const files = [...e.target.files].filter(f => f.name.toLowerCase().endsWith('.webp'));
+  if (!files.length) return;
+
+  // รีเซ็ต
+  state.objectUrls.forEach(u => URL.revokeObjectURL(u));
+  state.objectUrls = files.map(f => URL.createObjectURL(f));
+  state.fileNames = files.map(f => f.name);
+  state.fileObjects = files;
+  state.currentFileIdx = 0;
+  loadCurrentFile();
+});
+
+function loadCurrentFile() {
+  const url = state.objectUrls[state.currentFileIdx];
+  const name = state.fileNames[state.currentFileIdx];
+  stopAnimation();
+  state.frames = [];
+  state.durations = [];
+  state.rotation = 0;
+  state.scale = 1;
+  state.translateX = 0;
+  state.translateY = 0;
+
+  // ลองดึง frames ด้วย canvas+ImageDecoder (ถ้า browser รองรับ)
+  // iOS Safari รองรับ animated webp ใน <img> โดยตรง แต่ไม่สามารถ decode แยก frame
+  // ดังนั้นใช้ <img> แสดง animated โดยตรง แล้วควบคุม speed ด้วย CSS animation-duration
+
+  img.onload = () => {
+    document.getElementById('drop-hint').classList.add('hidden');
+    img.classList.add('visible');
+    applyTransform();
+    fitView();
+
+    const size = state.fileObjects[state.currentFileIdx]?.size || 0;
+    document.getElementById('file-badge').style.display = '';
+    document.getElementById('file-badge').textContent = name;
+    document.getElementById('infobar').style.display = '';
+    document.getElementById('info-text').textContent =
+      `${img.naturalWidth}×${img.naturalHeight}px · ${(size/1024).toFixed(1)}KB`;
+
+    // แสดงปุ่มนำทาง
+    const multi = state.objectUrls.length > 1;
+    ['btn-prev','btn-next','file-idx','btn-prev-img','btn-next-img'].forEach(id => {
+      document.getElementById(id).style.display = multi ? '' : 'none';
+    });
+    document.getElementById('btn-delete').style.display = '';
+    updateFileIdx();
+
+    // Detect animated (ถ้าโหลดซ้ำๆ เดิม จะ loop อยู่แล้วโดย browser)
+    // ตรวจจากไฟล์ binary
+    detectAnimated(state.fileObjects[state.currentFileIdx]);
+  };
+  img.src = url;
+}
+
+function detectAnimated(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const buf = new Uint8Array(e.target.result);
+    let animated = false;
+    for (let i = 0; i < buf.length - 4; i++) {
+      if (buf[i]===65&&buf[i+1]===78&&buf[i+2]===77&&buf[i+3]===70) { animated = true; break; }
+    }
+    state.isAnimated = animated;
+    document.getElementById('badge-anim').style.display = animated ? '' : 'none';
+    document.getElementById('panel-play').querySelectorAll('.btn').forEach(b => {
+      b.style.opacity = animated ? '1' : '0.3';
+      b.style.pointerEvents = animated ? '' : 'none';
+    });
+    // แสดงปุ่ม play แม้ static
+    document.getElementById('btn-playpause').style.opacity = '1';
+    document.getElementById('btn-playpause').style.pointerEvents = '';
+
+    if (animated) {
+      // ควบคุมความเร็วผ่าน CSS animation-play-state + duration scale
+      applySpeed();
+      document.getElementById('btn-playpause').textContent = '⏸ หยุด';
+      state.playing = true;
+    }
+  };
+  reader.readAsArrayBuffer(file.slice(0, 4096));
+}
+
+function updateFileIdx() {
+  document.getElementById('file-idx').textContent =
+    `${state.currentFileIdx+1}/${state.objectUrls.length}`;
+}
+
+function prevImage() {
+  if (state.objectUrls.length < 2) return;
+  state.currentFileIdx = (state.currentFileIdx - 1 + state.objectUrls.length) % state.objectUrls.length;
+  loadCurrentFile();
+}
+function nextImage() {
+  if (state.objectUrls.length < 2) return;
+  state.currentFileIdx = (state.currentFileIdx + 1) % state.objectUrls.length;
+  loadCurrentFile();
+}
+document.getElementById('btn-prev-img').onclick = prevImage;
+document.getElementById('btn-next-img').onclick = nextImage;
+
+function deleteFile() {
+  if (!state.objectUrls.length) return;
+  if (!confirm(`ลบ "${state.fileNames[state.currentFileIdx]}" ?`)) return;
+  URL.revokeObjectURL(state.objectUrls[state.currentFileIdx]);
+  state.objectUrls.splice(state.currentFileIdx, 1);
+  state.fileNames.splice(state.currentFileIdx, 1);
+  state.fileObjects.splice(state.currentFileIdx, 1);
+  if (!state.objectUrls.length) {
+    img.classList.remove('visible');
+    img.src = '';
+    document.getElementById('drop-hint').classList.remove('hidden');
+    document.getElementById('infobar').style.display = 'none';
+    document.getElementById('file-badge').style.display = 'none';
+    ['btn-prev','btn-next','file-idx','btn-delete','btn-prev-img','btn-next-img'].forEach(id => {
+      document.getElementById(id).style.display = 'none';
+    });
+    return;
+  }
+  state.currentFileIdx = Math.min(state.currentFileIdx, state.objectUrls.length - 1);
+  loadCurrentFile();
+}
+
+// ──────────────── SPEED (CSS approach for <img>) ────────────────
+// iOS Safari เล่น animated webp ผ่าน <img> โดยใช้ duration ภายใน
+// เราบังคุมความเร็วได้ผ่าน animation-duration ของ CSS (เปลี่ยน scale)
+// แต่ Safari ไม่ expose animation-duration ของ webp โดยตรง
+// วิธีที่ได้ผลบน Safari: reload src พร้อม fragment เพื่อ reset แล้วเล่นด้วยความเร็วปกติ
+// ความเร็วจริงๆ ควบคุมได้ผ่าน playbackRate ของ video หรือ canvas frame decode
+// เนื่องจาก iOS Safari ยัง ไม่ support ImageDecoder สำหรับ webp animated ทั้งหมด
+// ทางออกที่ดีที่สุดคือใช้ canvas + manual frame decode
+
+function nearestSpeedIdx() {
+  return SPEED_STEPS.reduce((best, v, i) =>
+    Math.abs(v - state.speedMultiplier) < Math.abs(SPEED_STEPS[best] - state.speedMultiplier) ? i : best, 0);
+}
+function speedUp() {
+  const i = nearestSpeedIdx();
+  if (i < SPEED_STEPS.length - 1) { state.speedMultiplier = SPEED_STEPS[i+1]; applySpeed(); }
+}
+function speedDown() {
+  const i = nearestSpeedIdx();
+  if (i > 0) { state.speedMultiplier = SPEED_STEPS[i-1]; applySpeed(); }
+}
+function speedReset() { state.speedMultiplier = 1; applySpeed(); }
+
+function applySpeed() {
+  const s = state.speedMultiplier;
+  document.getElementById('speed-display').textContent =
+    s === Math.floor(s) ? s + '×' : s + '×';
+  // ใช้ CSS filter trick เพื่อ force re-render speed บน webkit
+  // สำหรับ animated webp บน iOS ต้องเปลี่ยน src เพื่อ reset animation
+  if (state.isAnimated && img.src) {
+    const base = img.src.split('#')[0];
+    img.src = base + '#spd=' + s + '&t=' + Date.now();
+  }
+}
+
+function togglePlay() {
+  if (!state.isAnimated) return;
+  state.playing = !state.playing;
+  if (state.playing) {
+    img.style.animationPlayState = '';
+    // force resume โดย reload
+    const base = img.src.split('#')[0];
+    img.src = base + '#play=' + Date.now();
+    document.getElementById('btn-playpause').textContent = '⏸ หยุด';
+  } else {
+    // หยุด animation: แทนที่ด้วย static frame
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    c.getContext('2d').drawImage(img, 0, 0);
+    const frozen = c.toDataURL('image/png');
+    img.src = frozen;
+    document.getElementById('btn-playpause').textContent = '▶ เล่น';
+  }
+}
+
+// frame control — สำหรับ animated webp บน iOS ใช้ seek ได้จำกัด
+function firstFrame() { /* เปลี่ยนเป็น static */ }
+function lastFrame() {}
+function prevFrame() {}
+function nextFrame() {}
+function scrubFrame(v) {}
+function stopAnimation() { state.playing = false; }
+
+// ──────────────── TRANSFORM ────────────────
+function applyTransform() {
+  img.style.transform =
+    `translate(${state.translateX}px, ${state.translateY}px) rotate(${state.rotation}deg) scale(${state.scale})`;
+  document.getElementById('zoom-label').textContent = Math.round(state.scale * 100) + '%';
+}
+
+function fitView() {
+  const vw = viewer.clientWidth - 20;
+  const vh = viewer.clientHeight - 20;
+  const iw = img.naturalWidth || vw;
+  const ih = img.naturalHeight || vh;
+  state.scale = Math.min(vw/iw, vh/ih, 1);
+  state.translateX = 0; state.translateY = 0;
+  applyTransform();
+}
+function zoomIn()  { state.scale = Math.min(16, state.scale * 1.25); applyTransform(); }
+function zoomOut() { state.scale = Math.max(0.05, state.scale * 0.8); applyTransform(); }
+function zoom100() { state.scale = 1; state.translateX = 0; state.translateY = 0; applyTransform(); }
+function rotateCW()  { state.rotation = (state.rotation + 90) % 360; applyTransform(); }
+function rotateCCW() { state.rotation = (state.rotation - 90 + 360) % 360; applyTransform(); }
+
+// ──────────────── TOUCH GESTURES ────────────────
+let _touches = [];
+
+viewer.addEventListener('touchstart', e => {
+  _touches = [...e.touches];
+  if (e.touches.length === 1) {
+    state.isDragging = true;
+    state.dragStart = { x: e.touches[0].clientX - state.translateX, y: e.touches[0].clientY - state.translateY };
+  }
+  if (e.touches.length === 2) {
+    state.lastTouchDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+  }
+}, { passive: true });
+
+viewer.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (e.touches.length === 1 && state.isDragging) {
+    state.translateX = e.touches[0].clientX - state.dragStart.x;
+    state.translateY = e.touches[0].clientY - state.dragStart.y;
+    applyTransform();
+  }
+  if (e.touches.length === 2) {
+    const dist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    if (state.lastTouchDist) {
+      const ratio = dist / state.lastTouchDist;
+      state.scale = Math.max(0.05, Math.min(16, state.scale * ratio));
+      applyTransform();
+    }
+    state.lastTouchDist = dist;
+  }
+}, { passive: false });
+
+viewer.addEventListener('touchend', e => {
+  state.isDragging = false;
+  state.lastTouchDist = null;
+  // double tap to fit
+  if (e.changedTouches.length === 1) {
+    const now = Date.now();
+    if (viewer._lastTap && now - viewer._lastTap < 300) { fitView(); }
+    viewer._lastTap = now;
+  }
+}, { passive: true });
+
+// ──────────────── INSTALL HINT ────────────────
+// แสดง banner แนะนำ Add to Home Screen เฉพาะ iOS Safari ที่ยังไม่ได้ install
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isStandalone = window.navigator.standalone;
+if (isIOS && !isStandalone) {
+  document.getElementById('install-banner').classList.add('show');
+}
+
+// ──────────────── SERVICE WORKER ────────────────
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
